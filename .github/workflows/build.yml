@@ -135,11 +135,20 @@ jobs:
           Copy-Item "$out/iGCRGB.exe" $dist -Force
           if (Test-Path "$out/iGCRGB.exe.config") { Copy-Item "$out/iGCRGB.exe.config" $dist -Force }
 
-          # 产物自包含：托管接口 + 原生 iGameAPI 组件一并放进 dist，解压即用
-          New-Item -ItemType Directory -Force -Path "$dist/iGameAPI" | Out-Null
+          # dist = exe + 托管接口程序集（编译期引用，运行时必需）
+          # 原生 iGameAPI/*.dll 无法塞进 Secret（3.7 MB），由使用者在解压后运行
+          # scripts/prepare-vendor-libs.ps1 从本机 iGC 安装目录补齐。
           Copy-Item "vendor/iGameAPI.Contracts.dll" $dist -Force
           if (Test-Path "vendor/iGameAPI") {
+            New-Item -ItemType Directory -Force -Path "$dist/iGameAPI" | Out-Null
             Copy-Item "vendor/iGameAPI/*" "$dist/iGameAPI/" -Force
+          }
+          if (Test-Path "scripts/prepare-vendor-libs.ps1") {
+            New-Item -ItemType Directory -Force -Path "$dist/scripts" | Out-Null
+            Copy-Item "scripts/prepare-vendor-libs.ps1" "$dist/scripts/" -Force
+          }
+          if (Test-Path "docs/USAGE_zh.txt") {
+            Copy-Item "docs/USAGE_zh.txt" "$dist/使用说明.txt" -Force
           }
 
           Write-Host "--- dist ---"
