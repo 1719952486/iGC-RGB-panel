@@ -5,8 +5,21 @@ on:
     branches: [ main, master, 'feat/**' ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      make_release:
+        description: "构建后创建 Release 并上传 zip"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
 
 jobs:
+  # ------------------------------------------------------------------
+  # 编译检查：不依赖任何厂商二进制，用反射生成的 API 桩验证代码能编译。
+  # 产出的 exe 不能运行，只做门禁。
+  # ------------------------------------------------------------------
   compile:
     name: 编译检查（net48 / WPF，使用 API 桩）
     runs-on: windows-latest
@@ -19,18 +32,6 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-
-      - name: 显示环境
-        shell: pwsh
-        run: |
-          dotnet --version
-          $ref = "${env:ProgramFiles(x86)}\Reference Assemblies\Microsoft\Framework\.NETFramework"
-          if (Test-Path $ref) {
-            Write-Host ".NETFramework 参考程序集："
-            Get-ChildItem $ref | Select-Object -ExpandProperty Name
-          } else {
-            Write-Host ".NETFramework 参考程序集目录不存在"
-          }
 
       - name: 编译
         shell: pwsh
@@ -58,13 +59,146 @@ jobs:
           $f = Get-Item $exe
           Write-Host ("产物：{0}（{1} 字节）" -f $f.FullName, $f.Length)
           Write-Host "本次产物链接的是 API 桩，只用于验证「代码能编译」。"
-          Write-Host "正式发布包请在装有 iGC.Lite 的机器上运行 scripts/build.ps1 构建。"
 
-      - name: 上传编译产物（仅用于排查，不可运行）
+  # ------------------------------------------------------------------
+  # 可运行包：用仓库 Secret 里的 iGameAPI.Contracts.dll 做真实编译。
+  # 该 DLL 是七彩虹闭源组件，不进仓库、不进 Release 资产，只在 runner 内存/磁盘上还原。
+  # 产出的 artifact 需要登录 GitHub 才能下载，30 天过期。
+  # ------------------------------------------------------------------
+  build-runnable:
+    name: 可运行包（真实厂商 DLL）
+    runs-on: windows-latest
+    needs: compile
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: 还原厂商接口程序集
+        shell: pwsh
+        env:
+          PART1: ${{ secrets.IGC_CONTRACTS_B64_PART1 }}
+          PART2: ${{ secrets.IGC_CONTRACTS_B64_PART2 }}
+        run: |
+          if (-not $env:PART1 -or -not $env:PART2) {
+            Write-Host "::error::缺少 secret IGC_CONTRACTS_B64_PART1 / PART2，无法做真实编译。"
+            exit 1
+          }
+          $b64 = $env:PART1 + $env:PART2
+          $gz = [Convert]::FromBase64String($b64)
+          $ms = New-Object System.IO.MemoryStream(,$gz)
+          $gzs = New-Object System.IO.Compression.GZipStream($ms, [System.IO.Compression.CompressionMode]::Decompress)
+          $out = New-Object System.IO.MemoryStream
+          $gzs.CopyTo($out)
+          $bytes = $out.ToArray()
+          $gzs.Dispose(); $ms.Dispose(); $out.Dispose()
+
+          New-Item -ItemType Directory -Force -Path vendor | Out-Null
+          [System.IO.File]::WriteAllBytes("$PWD/vendor/iGameAPI.Contracts.dll", $bytes)
+
+          $f = Get-Item "vendor/iGameAPI.Contracts.dll"
+          Write-Host ("还原 iGameAPI.Contracts.dll：{0:N0} 字节" -f $f.Length)
+          $an = [System.Reflection.AssemblyName]::GetAssemblyName($f.FullName)
+          Write-Host ("程序集：{0} {1}" -f $an.Name, $an.Version)
+          if ($an.Name -ne "iGameAPI.Contracts") { throw "还原的程序集名称不符：$($an.Name)" }
+          if ($f.Length -lt 50000) { throw "还原的 DLL 体积异常" }
+
+      - name: 真实编译
+        shell: pwsh
+        run: |
+          dotnet build src/iGCRGB.Gui/iGCRGB.Gui.csproj `
+            -c Release `
+            -p:UseVendorStub=false `
+            -p:Platform=x64 `
+            -nologo -v minimal
+          if ($LASTEXITCODE -ne 0) { throw "编译失败" }
+
+      - name: 组装 dist
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "src/iGCRGB.Gui/bin/x64/Release/net48",
+            "src/iGCRGB.Gui/bin/Release/net48",
+            "src/iGCRGB.Gui/bin/Release"
+          )
+          $out = $candidates | Where-Object { Test-Path "$_/iGCRGB.exe" } | Select-Object -First 1
+          if (-not $out) { throw "找不到编译输出目录" }
+          Write-Host "输出目录：$out"
+
+          $dist = "dist/iGCRGB"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          Copy-Item "$out/iGCRGB.exe" $dist -Force
+          if (Test-Path "$out/iGCRGB.exe.config") { Copy-Item "$out/iGCRGB.exe.config" $dist -Force }
+
+          # 产物自包含：托管接口 + 原生 iGameAPI 组件一并放进 dist，解压即用
+          New-Item -ItemType Directory -Force -Path "$dist/iGameAPI" | Out-Null
+          Copy-Item "vendor/iGameAPI.Contracts.dll" $dist -Force
+          if (Test-Path "vendor/iGameAPI") {
+            Copy-Item "vendor/iGameAPI/*" "$dist/iGameAPI/" -Force
+          }
+
+          Write-Host "--- dist ---"
+          Get-ChildItem $dist -File | ForEach-Object { "{0,-40} {1,10:N0}" -f $_.Name, $_.Length }
+          $exe = Get-Item "$dist/iGCRGB.exe"
+          if ($exe.Length -lt 20000) { throw "exe 体积异常（$($exe.Length) 字节），疑似仍是桩链接" }
+
+      - name: 读取版本号
+        id: ver
+        shell: pwsh
+        run: |
+          $t = Get-Content "src/iGCRGB.Gui/iGCRGB.Gui.csproj" -Raw
+          $v = ([regex]::Match($t, "<Version>([^<]+)</Version>")).Groups[1].Value.Trim()
+          if (-not $v) { $v = "0.0.0" }
+          Write-Host "版本：$v"
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: 打包
+        id: pack
+        shell: pwsh
+        run: |
+          $zip = "iGCRGB_v${{ steps.ver.outputs.version }}_win-x64.zip"
+          Compress-Archive -Path "dist/iGCRGB/*" -DestinationPath $zip -CompressionLevel Optimal
+          $f = Get-Item $zip
+          Write-Host ("zip：{0}（{1:N0} 字节）" -f $f.Name, $f.Length)
+          "zip=$zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: 上传 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: compile-check-exe
-          path: |
-            src/iGCRGB.Gui/bin/**/iGCRGB.exe
-          if-no-files-found: warn
-          retention-days: 7
+          name: iGCRGB-v${{ steps.ver.outputs.version }}-win-x64
+          path: iGCRGB_v${{ steps.ver.outputs.version }}_win-x64.zip
+          retention-days: 30
+
+      - name: 创建 Release
+        if: inputs.make_release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "v${{ steps.ver.outputs.version }}"
+          $zip = "iGCRGB_v${{ steps.ver.outputs.version }}_win-x64.zip"
+          $notes = @"
+          iGCRGB v${{ steps.ver.outputs.version }}（含内存灯光 DRAM 控制）
+
+          **运行前提**：.NET Framework 4.8（Windows 10/11 自带），并且本机已安装 iGC.Lite 或 iGame Center。
+
+          **首次运行**：把压缩包解压到任意目录，然后从 iGC 安装目录补齐运行时组件：
+
+          ```
+          powershell -ExecutionPolicy Bypass -File scripts/prepare-vendor-libs.ps1
+          ```
+
+          或手动把 ``<iGC>\iGameAPI.Contracts.dll`` 和 ``<iGC>\iGameAPI\*.dll`` 复制到 exe 同目录（保持 ``iGameAPI\`` 子目录结构）。
+
+          七彩虹闭源组件不随本 Release 分发。
+          "@
+          gh release create $tag $zip `
+            --repo ${{ github.repository }} `
+            --title "iGCRGB ${{ steps.ver.outputs.version }}" `
+            --notes $notes
+          Write-Host "Release 已创建：$tag"
