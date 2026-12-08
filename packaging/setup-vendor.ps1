@@ -29,6 +29,10 @@ $required = @(
     "iGameAPI\vcruntime140.dll",
     "iGameAPI\vcruntime140_1.dll"
 )
+# 可选：内存灯（DRAM）组件。缺失只是内存灯不可用，主板灯不受影响。
+$optional = @(
+    "iGameAPI\iGameDRAM.dll"
+)
 
 function Test-IgcInstall([string]$path) {
     if ([string]::IsNullOrWhiteSpace($path)) { return $false }
@@ -121,6 +125,21 @@ foreach ($relative in $required) {
     }
     Copy-Item -LiteralPath $source -Destination $target -Force
     Write-Host ("  已复制 " + $relative) -ForegroundColor Green
+}
+
+foreach ($relative in $optional) {
+    $source = Join-Path $igcRoot $relative
+    if (-not (Test-Path -LiteralPath $source)) {
+        Write-Host ("  跳过（iGC 中没有）" + $relative + " —— 内存灯功能将不可用") -ForegroundColor Yellow
+        continue
+    }
+    $target = Join-Path $dest $relative
+    $targetDir = Split-Path -Parent $target
+    if (-not (Test-Path -LiteralPath $targetDir)) {
+        New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
+    }
+    Copy-Item -LiteralPath $source -Destination $target -Force
+    Write-Host ("  已复制 " + $relative + "（内存灯）") -ForegroundColor Green
 }
 
 Write-Host ""

@@ -290,6 +290,37 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- 内存灯光 -->
+                    <Border x:Name="DramCard" Style="{StaticResource Card}" Margin="0,12,0,0">
+                        <StackPanel>
+                            <Grid>
+                                <TextBlock Text="内存灯光" Style="{StaticResource H2}" />
+                                <TextBlock x:Name="DramBadge" Text="未检测到" Foreground="{StaticResource TextDimBrush}"
+                                           FontSize="11.5" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            </Grid>
+                            <TextBlock x:Name="DramDesc" Style="{StaticResource Hint}" Margin="0,6,0,0"
+                                       Text="内存条灯光与主板共用同一套灯效，这里只控制开关与亮度缩放。内存灯需要管理员权限才能访问 SMBus。" />
+                            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+                                <CheckBox x:Name="DramSwitch" Style="{StaticResource Switch}"
+                                          Content="点亮内存灯" Click="DramSwitch_Click" />
+                                <Button x:Name="DramElevateButton" Content="以管理员身份重启" Style="{StaticResource SecondaryButton}"
+                                        Margin="16,0,0,0" Click="DramElevateButton_Click" />
+                            </StackPanel>
+                            <Grid Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="90" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="54" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="亮度缩放" Style="{StaticResource Label}" VerticalAlignment="Center" />
+                                <Slider x:Name="DramScaleSlider" Grid.Column="1" Style="{StaticResource SlimSlider}"
+                                        Minimum="0" Maximum="100" Value="100" ValueChanged="DramScaleSlider_ValueChanged" />
+                                <TextBlock x:Name="DramScaleValue" Grid.Column="2" Text="100%"
+                                           Style="{StaticResource ValueText}" HorizontalAlignment="Right" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
                     <!-- 应用与启动 -->
                     <Border Style="{StaticResource Card}" Margin="0,12,0,0">
                         <StackPanel>

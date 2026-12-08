@@ -40,7 +40,7 @@ namespace iGCRGB.Core
     /// <summary>灯光设置模型 —— 与 iGC 的 LiteRGBEffectConfig 一一对应，另加本程序的界面偏好。</summary>
     public sealed class LightingConfig
     {
-        public int Version = 2;
+        public int Version = 3;
         public bool SystemOn = true;
         public string Effect = "Tune";
         public int Fps = 30;
@@ -53,6 +53,12 @@ namespace iGCRGB.Core
         public bool AutoApply = true;
         public bool AutoStart = false;
         public bool CloseToTray = true;
+
+        /// <summary>内存灯（DRAM）开关：与主板共用灯效参数，这里只控制是否点亮。</summary>
+        public bool DramEnabled = true;
+
+        /// <summary>内存灯亮度缩放（0-100%）。内存灯常比主板灯珠更亮或更暗，单列一个增益便于对齐。</summary>
+        public int DramScale = 100;
 
         /// <summary>iGC 灯光配置文件路径；留空时自动在常见安装位置查找。</summary>
         public string IgcConfigPath = "";
@@ -91,6 +97,8 @@ namespace iGCRGB.Core
             AutoApply = other.AutoApply;
             AutoStart = other.AutoStart;
             CloseToTray = other.CloseToTray;
+            DramEnabled = other.DramEnabled;
+            DramScale = other.DramScale;
             IgcConfigPath = other.IgcConfigPath;
             Effects = new Dictionary<string, EffectData>(StringComparer.OrdinalIgnoreCase);
             foreach (KeyValuePair<string, EffectData> pair in other.Effects)
@@ -173,7 +181,7 @@ namespace iGCRGB.Core
         {
             LightingConfig cfg = CreateDefault();
             if (root == null) return cfg;
-            cfg.Version = Json.GetInt(root, "version", 2);
+            cfg.Version = Json.GetInt(root, "version", 3);
             cfg.SystemOn = Json.GetBool(root, "systemOn", true);
             cfg.Effect = Json.GetString(root, "effect", cfg.Effect);
             cfg.Fps = Json.GetInt(root, "fps", cfg.Fps);
@@ -184,6 +192,8 @@ namespace iGCRGB.Core
             cfg.AutoApply = Json.GetBool(root, "autoApply", cfg.AutoApply);
             cfg.AutoStart = Json.GetBool(root, "autoStart", cfg.AutoStart);
             cfg.CloseToTray = Json.GetBool(root, "closeToTray", cfg.CloseToTray);
+            cfg.DramEnabled = Json.GetBool(root, "dramEnabled", cfg.DramEnabled);
+            cfg.DramScale = Json.GetInt(root, "dramScale", cfg.DramScale);
             cfg.IgcConfigPath = Json.GetString(root, "igcConfigPath", cfg.IgcConfigPath);
 
             Dictionary<string, object> effects = Json.AsObject(Json.Get(root, "effects"));
@@ -214,6 +224,7 @@ namespace iGCRGB.Core
             StateLow = Clamp(StateLow, 0, 120);
             StateHigh = Clamp(StateHigh, 0, 120);
             StateTemp = Clamp(StateTemp, 0, 120);
+            DramScale = Clamp(DramScale, 0, 100);
             foreach (KeyValuePair<string, EffectData> pair in Effects)
                 pair.Value.Normalize();
         }
@@ -227,7 +238,7 @@ namespace iGCRGB.Core
         {
             StringBuilder sb = new StringBuilder();
             sb.AppendLine("{");
-            sb.AppendLine("  \"version\": 2,");
+            sb.AppendLine("  \"version\": 3,");
             sb.AppendLine("  \"systemOn\": " + (SystemOn ? "true" : "false") + ",");
             sb.AppendLine("  \"effect\": \"" + Json.Escape(Effect) + "\",");
             sb.AppendLine("  \"fps\": " + Fps + ",");
@@ -238,6 +249,8 @@ namespace iGCRGB.Core
             sb.AppendLine("  \"autoApply\": " + (AutoApply ? "true" : "false") + ",");
             sb.AppendLine("  \"autoStart\": " + (AutoStart ? "true" : "false") + ",");
             sb.AppendLine("  \"closeToTray\": " + (CloseToTray ? "true" : "false") + ",");
+            sb.AppendLine("  \"dramEnabled\": " + (DramEnabled ? "true" : "false") + ",");
+            sb.AppendLine("  \"dramScale\": " + DramScale + ",");
             sb.AppendLine("  \"igcConfigPath\": \"" + Json.Escape(IgcConfigPath) + "\",");
             sb.AppendLine("  \"effects\": {");
             int index = 0;

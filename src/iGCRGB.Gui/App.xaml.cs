@@ -108,6 +108,14 @@ namespace iGCRGB
                 @"iGameAPI\vcruntime140_1.dll"
             };
 
+            // 内存灯是可选的：iGameDRAM.dll 缺失或版本过旧只影响内存灯，不影响主板灯，
+            // 所以单独检查，不参与 fatal 判定。
+            string dramDll = Path.Combine(baseDir, @"iGameAPI\iGameDRAM.dll");
+            if (!File.Exists(dramDll))
+            {
+                AppLog.Info("未找到 iGameAPI\\iGameDRAM.dll，内存灯功能将不可用（主板灯不受影响）。");
+            }
+
             List<string> missing = new List<string>();
             foreach (string relative in required)
             {

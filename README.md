@@ -45,6 +45,7 @@
 - 🖥 **托盘常驻**：关闭窗口即最小化到托盘，灯效继续运行；再次双击 exe 会唤起已有窗口
 - 🚀 **开机自启**：面板内一键开关，启动时以 `--tray` 静默运行（不需要管理员权限）
 - 🌙 **睡眠唤醒恢复**：系统从睡眠/休眠唤醒后自动重新初始化灯效
+- 🧠 **内存灯光（DRAM）**：主板之外，额外控制内存条的灯效开关与亮度缩放（需要管理员权限，见下）
 - 📦 **零额外依赖**：仅需 Windows 自带的 .NET Framework 4.8，无 NuGet 包、无驱动、无服务
 
 ## 重要声明（请先阅读）
@@ -136,7 +137,17 @@ dotnet build src\iGCRGB.Gui\iGCRGB.Gui.csproj -c Release -p:VendorDir="D:\some\v
 2. 左侧选择灯效，右侧调参数；勾选「调整后立即生效」时会自动下发；
 3. 右上角「灯光总开关」相当于 iGC 的关灯；
 4. 关闭窗口默认最小化到托盘，右键托盘图标可退出；
-5. 「应用与启动」里可以设置开机自启、关闭窗口行为，以及从 iGC 重新导入预设。
+5. 「应用与启动」里可以设置开机自启、关闭窗口行为，以及从 iGC 重新导入预设；
+6. 「内存灯光」区域控制内存条的灯：勾选「点亮内存灯」开关，用「亮度缩放」在主灯效基础上做 0–100% 的明暗调整。
+
+### 内存灯光（DRAM）说明
+
+内存灯的访问走 SMBus / I²C，**必须管理员权限**，所以内存灯是可选功能：
+
+- 以普通用户启动时，内存灯卡片会显示「需要管理员权限」，点「以管理员身份重启」即可；
+- 内存灯与主板共用同一套灯效参数（常亮、呼吸、彩虹……），本工具额外只提供开关与亮度缩放；
+- 内存条本身必须带灯，且型号在厂商 `iGameDRAM.dll` 的支持列表内；不在列表内的灯条（例如部分威刚型号）读不到；
+- 如果你只关心主板灯，忽略这块即可，主板灯效不依赖它，也不需要提权。
 
 > ⚠️ 不要同时运行 iGC 和 iGCRGB：两者都会占用主板 RGB 控制器，会互相抢灯。
 
@@ -149,6 +160,7 @@ iGCRGB (WPF)
 iGameAPI.Contracts.dll（七彩虹托管封装，P/Invoke）
    │
    ├── iGameMBoard.dll      主板 RGB 控制器（HID 通信）
+   ├── iGameDRAM.dll        内存 RGB 控制器（SMBus，需管理员权限）
    ├── iGameEasyCalc.dll    灯效逐帧计算引擎
    └── iGameSpaceCalc.dll   空间灯效引擎（本工具仅初始化，不参与）
 ```
@@ -160,7 +172,8 @@ iGameAPI.Contracts.dll（七彩虹托管封装，P/Invoke）
 3. 枚举主板灯光设备并读取通道信息；
 4. 将设备切换到 EasyCalc 统一驱动模式；
 5. 组装 `iGameEasyCalc_LEDParameter`（效果类型、颜色、亮度、速度、方向、帧率）并下发；
-6. 常驻进程维持逐帧渲染；状态显示灯效额外下发温度数据。
+6. 常驻进程维持逐帧渲染；状态显示灯效额外下发温度数据；
+7. 主板链路就绪后，再以 `LEDFactory.CreateLEDDevice(iGameLEDDeviceType.DRAM)` 单独初始化内存灯；失败只记录原因，不影响主板。
 
 细节见 [docs/architecture.md](docs/architecture.md)。
 
@@ -171,7 +184,8 @@ iGameAPI.Contracts.dll（七彩虹托管封装，P/Invoke）
 
 ## 已知限制
 
-- 只控制主板灯光（iGC 识别到的 MotherBoard 设备），不处理显卡 / 内存 / 键盘 / 控制器灯效。
+- 主板与内存之外，不处理显卡 / 键盘 / 控制器灯效。
+- 内存灯只提供开关与亮度缩放，不提供独立的逐颗灯珠编辑；且需要管理员权限。
 - 未移植 iGC 的「空间灯控」（在画布上摆放灯珠的编辑器），面板对应的是普通「整体」模式。
 - 沉浸式游戏、雷蛇联动、音乐类灯效在 iGC 中还依赖额外模块或实时数据，本工具只下发基础参数，效果可能不完整。
 - 「状态显示」灯效需要温度数据，本工具无法读取硬件温度，使用面板中手动设定的温度值。
@@ -189,7 +203,9 @@ iGCRGB/
 │  └─ MainWindow.xaml(.cs)    设置面板
 ├─ scripts/
 │  ├─ prepare-vendor-libs.ps1 复制厂商组件到 vendor/
+│  ├─ gen-vendor-stub.ps1     从厂商 DLL 反射生成 API 桩（供 CI 编译）
 │  └─ build.ps1               构建 + 组装 dist/
+├─ tools/vendor-stub/         CI 用的 API 桩源码（纯 C#，不含厂商二进制）
 ├─ docs/                      截图、使用说明、架构说明
 ├─ vendor/                    厂商组件放置目录（不入库）
 └─ LICENSE                    MIT
@@ -202,6 +218,21 @@ iGCRGB/
 - 不要在仓库、Issue 或 PR 中上传任何七彩虹的二进制文件；
 - 保持 C# 7.3 / .NET Framework 4.8 的兼容性（项目刻意不引入第三方依赖）；
 - 涉及硬件的改动请在 PR 中描述测试环境与主板型号。
+
+### CI 如何在没有厂商 DLL 的情况下编译
+
+`iGameAPI.Contracts.dll` 是闭源组件，不能进仓库，所以 CI 用一份**由反射生成的 API 桩**来顶替：
+
+- 桩在 `tools/vendor-stub/iGameAPI.Contracts.Stub.cs`，由 `scripts/gen-vendor-stub.ps1` 从真实 DLL 生成，
+  只包含命名空间、类型、字段、方法签名和枚举值，属于本仓库自己的 C# 源码；
+- 桩里所有方法体都是 `throw new NotSupportedException(...)`，因此用它编译出来的 exe **不能真机运行**，
+  只能证明「代码能编译」；
+- 构建时加 `-p:UseVendorStub=true` 就会走桩分支（`.github/workflows/build.yml` 就是这么做的）；
+- 想更新桩（厂商新增了 API），在装有 iGC 的机器上执行：
+
+```powershell
+pwsh scripts\gen-vendor-stub.ps1 -ContractsDll "D:\Program Files\iGameCenter\iGameAPI.Contracts.dll"
+```
 
 ## 开发说明
 
