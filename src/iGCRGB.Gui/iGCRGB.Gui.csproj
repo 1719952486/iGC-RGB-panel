@@ -29,22 +29,38 @@
       也可以通过命令行覆盖：dotnet build -p:VendorDir="D:\path\to\vendor\"
     -->
     <VendorDir Condition="'$(VendorDir)' == ''">$(MSBuildProjectDirectory)\..\..\vendor\</VendorDir>
+
+    <!--
+      CI 专用开关：没有厂商 DLL 时，用 tools/vendor-stub 下由反射生成的 API 桩参与编译。
+      桩只提供编译期符号，任何调用都会抛异常，产出的 exe 不能用于真机运行。
+      GitHub Actions 只做「编译通过」检查；发布包必须在装有 iGC 的机器上用真实 DLL 构建。
+    -->
+    <UseVendorStub Condition="'$(UseVendorStub)' == ''">false</UseVendorStub>
   </PropertyGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(UseVendorStub)' != 'true'">
     <Reference Include="iGameAPI.Contracts">
       <HintPath>$(VendorDir)iGameAPI.Contracts.dll</HintPath>
       <Private>true</Private>
     </Reference>
+  </ItemGroup>
+
+  <!-- 使用桩时，把生成的 API 形状源码编进来 -->
+  <ItemGroup Condition="'$(UseVendorStub)' == 'true'">
+    <Compile Include="$(MSBuildProjectDirectory)\..\..\tools\vendor-stub\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Configuration" />
   </ItemGroup>
 
   <!-- 缺少厂商组件时给出明确提示，而不是晦涩的 CS0246 -->
-  <Target Name="CheckVendorLibs" BeforeTargets="ResolveAssemblyReferences">
+  <Target Name="CheckVendorLibs" BeforeTargets="ResolveAssemblyReferences"
+          Condition="'$(UseVendorStub)' != 'true'">
     <Error Condition="!Exists('$(VendorDir)iGameAPI.Contracts.dll')"
-           Text="缺少七彩虹的 iGameAPI.Contracts.dll。请先安装 iGC.Lite，然后在仓库根目录运行：pwsh scripts/prepare-vendor-libs.ps1 -IgcPath &quot;你的 iGC 安装目录&quot;" />
+           Text="缺少七彩虹的 iGameAPI.Contracts.dll。请先安装 iGC.Lite，然后在仓库根目录运行：pwsh scripts/prepare-vendor-libs.ps1 -IgcPath &quot;你的 iGC 安装目录&quot;。若只想做编译检查，可加 -p:UseVendorStub=true 使用内置 API 桩。" />
   </Target>
 
 </Project>

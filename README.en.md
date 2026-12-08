@@ -46,6 +46,7 @@ Controlling motherboard lighting with iGC.Lite means launching the whole suite a
 - 🖥 **Tray resident**: closing the window minimises to the tray while lighting keeps running; launching the exe again brings the window back
 - 🚀 **Autostart**: one toggle in the panel; starts silently in `--tray` mode with no administrator rights required
 - 🌙 **Wake handling**: lighting is re-initialised automatically after sleep/hibernate
+- 🧠 **DRAM lighting**: besides the motherboard, also toggles and dims the memory sticks (requires administrator rights, see below)
 - 📦 **No extra dependencies**: only .NET Framework 4.8 that ships with Windows — no NuGet packages, no drivers, no services
 
 ## Important notice
@@ -172,7 +173,8 @@ More details (in Chinese): [docs/architecture.md](docs/architecture.md).
 
 ## Known limitations
 
-- Controls motherboard lighting only (the MotherBoard device reported by iGC). GPU / DRAM / keyboard / controller lighting is out of scope.
+- Controls motherboard and DRAM lighting only. GPU / keyboard / controller lighting is out of scope.
+- DRAM lighting exposes just an on/off toggle and a brightness scale; it needs administrator rights (SMBus access) and the sticks must be on the vendor's supported list.
 - iGC's "Space Light Control" canvas editor is not ported; the panel supports the regular whole-device effects.
 - Immersive Gameplay, Razer Connect and the music effects rely on extra modules or live data inside iGC. This tool only pushes the basic parameters, so those effects may be incomplete.
 - Status Display needs temperature data; the tool cannot read hardware sensors, so it uses the temperature value you set in the panel.

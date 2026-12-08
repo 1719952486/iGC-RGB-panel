@@ -99,6 +99,7 @@ namespace iGCRGB
         private void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
             LoadConfigIntoUi();
+            UpdateDramUi();
             ApplyDarkTitleBar();
             Dispatcher.BeginInvoke(new Action(delegate { SettingsScroll.ScrollToTop(); }));
         }
@@ -138,6 +139,9 @@ namespace iGCRGB
                 SwitchSystem.IsChecked = _app.Config.SystemOn;
                 AutoApplySwitch.IsChecked = _app.Config.AutoApply;
                 CloseToTraySwitch.IsChecked = _app.Config.CloseToTray;
+                DramSwitch.IsChecked = _app.Config.DramEnabled;
+                DramScaleSlider.Value = _app.Config.DramScale;
+                DramScaleValue.Text = _app.Config.DramScale + "%";
                 bool autoStart = StartupManager.IsEnabled();
                 _app.Config.AutoStart = autoStart;
                 AutoStartSwitch.IsChecked = autoStart;
@@ -488,6 +492,7 @@ namespace iGCRGB
             if (_loading) return;
             _app.Config.SystemOn = SwitchSystem.IsChecked == true;
             UpdatePreview();
+            UpdateDramUi();
             ApplyNow();
         }
 
@@ -536,6 +541,76 @@ namespace iGCRGB
             if (_loading) return;
             _app.Config.CloseToTray = CloseToTraySwitch.IsChecked == true;
             _app.SaveConfig();
+        }
+
+        // ---------------- 事件：内存灯 ----------------
+
+        private void DramSwitch_Click(object sender, RoutedEventArgs e)
+        {
+            if (_loading) return;
+            _app.Config.DramEnabled = DramSwitch.IsChecked == true;
+            ApplyNow();
+        }
+
+        private void DramScaleSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (DramScaleValue == null) return;
+            int value = (int)Math.Round(DramScaleSlider.Value);
+            DramScaleValue.Text = value + "%";
+            if (_loading) return;
+            _app.Config.DramScale = value;
+            ScheduleApply();
+        }
+
+        private void DramElevateButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (ElevationHelper.IsElevated)
+            {
+                ShowFooterMessage("当前已经是管理员权限运行。", false);
+                return;
+            }
+            MessageBoxResult result = MessageBox.Show(this,
+                "内存灯需要管理员权限才能访问内存条的 SMBus 接口。\n现在以管理员身份重启 iGCRGB 吗？（当前设置已保存）",
+                "需要管理员权限", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (result != MessageBoxResult.Yes) return;
+
+            ApplyNow();
+            if (ElevationHelper.RestartElevated(string.Empty))
+            {
+                _app.ExitApp();
+            }
+            else
+            {
+                ShowFooterMessage("提权被取消，内存灯保持关闭。", true);
+            }
+        }
+
+        /// <summary>把内存灯链路状态同步到界面：设备数、权限提示与控件可用性。</summary>
+        public void UpdateDramUi()
+        {
+            bool available = LightingRuntime.DramAvailable;
+            string summary = LightingRuntime.DramSummary;
+            string error = LightingRuntime.DramError;
+
+            if (available)
+            {
+                DramBadge.Text = string.IsNullOrEmpty(summary) ? "已检测到" : summary;
+                DramBadge.Foreground = (Brush)FindResource("Accent2Brush");
+                DramDesc.Text = "内存条灯光已接入，与主板共用当前灯效；亮度缩放只作用于内存灯。";
+            }
+            else
+            {
+                DramBadge.Text = ElevationHelper.IsElevated ? "未检测到" : "需要管理员权限";
+                DramBadge.Foreground = (Brush)FindResource(ElevationHelper.IsElevated ? "TextDimBrush" : "DangerBrush");
+                DramDesc.Text = string.IsNullOrEmpty(error)
+                    ? "内存灯需要管理员权限才能访问 SMBus，且内存条本身要带灯并被厂商组件支持。"
+                    : error;
+            }
+
+            bool usable = available && _app.Config.SystemOn;
+            DramSwitch.IsEnabled = available;
+            DramScaleSlider.IsEnabled = usable && _app.Config.DramEnabled;
+            DramElevateButton.Visibility = ElevationHelper.IsElevated ? Visibility.Collapsed : Visibility.Visible;
         }
 
         // ---------------- 事件：按钮 ----------------
@@ -632,6 +707,7 @@ namespace iGCRGB
                 TxtStatus.Text = connected
                     ? ("已连接 · " + (summary ?? "iGame 主板"))
                     : "未连接 · 请检查设备";
+                UpdateDramUi();
             }));
         }
 

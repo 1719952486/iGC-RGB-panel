@@ -1,0 +1,70 @@
+name: build
+
+on:
+  push:
+    branches: [ main, master, 'feat/**' ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  compile:
+    name: 编译检查（net48 / WPF，使用 API 桩）
+    runs-on: windows-latest
+
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: 显示环境
+        shell: pwsh
+        run: |
+          dotnet --version
+          $ref = "${env:ProgramFiles(x86)}\Reference Assemblies\Microsoft\Framework\.NETFramework"
+          if (Test-Path $ref) {
+            Write-Host ".NETFramework 参考程序集："
+            Get-ChildItem $ref | Select-Object -ExpandProperty Name
+          } else {
+            Write-Host ".NETFramework 参考程序集目录不存在"
+          }
+
+      - name: 编译
+        shell: pwsh
+        run: |
+          dotnet build src/iGCRGB.Gui/iGCRGB.Gui.csproj `
+            -c Release `
+            -p:UseVendorStub=true `
+            -p:Platform=x64 `
+            -warnaserror:false
+
+      - name: 检查产物
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "src/iGCRGB.Gui/bin/x64/Release/net48/iGCRGB.exe",
+            "src/iGCRGB.Gui/bin/Release/net48/iGCRGB.exe",
+            "src/iGCRGB.Gui/bin/Release/iGCRGB.exe"
+          )
+          $exe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) {
+            Write-Host "::error::没有找到编译产物 iGCRGB.exe"
+            Get-ChildItem -Recurse -Filter *.exe -Path src | Select-Object -ExpandProperty FullName
+            exit 1
+          }
+          $f = Get-Item $exe
+          Write-Host ("产物：{0}（{1} 字节）" -f $f.FullName, $f.Length)
+          Write-Host "本次产物链接的是 API 桩，只用于验证「代码能编译」。"
+          Write-Host "正式发布包请在装有 iGC.Lite 的机器上运行 scripts/build.ps1 构建。"
+
+      - name: 上传编译产物（仅用于排查，不可运行）
+        uses: actions/upload-artifact@v4
+        with:
+          name: compile-check-exe
+          path: |
+            src/iGCRGB.Gui/bin/**/iGCRGB.exe
+          if-no-files-found: warn
+          retention-days: 7

@@ -43,6 +43,40 @@ namespace iGCRGB.Core
             }
         }
 
+        /// <summary>内存灯链路是否可用（需要管理员权限 + 支持的灯条）。</summary>
+        public static bool DramAvailable
+        {
+            get
+            {
+                lock (SyncRoot)
+                {
+                    return _engine != null && _engine.DramAvailable;
+                }
+            }
+        }
+
+        public static string DramSummary
+        {
+            get
+            {
+                lock (SyncRoot)
+                {
+                    return _engine == null ? null : _engine.DramSummary;
+                }
+            }
+        }
+
+        public static string DramError
+        {
+            get
+            {
+                lock (SyncRoot)
+                {
+                    return _engine == null ? null : _engine.DramError;
+                }
+            }
+        }
+
         public static string EnsureInitialized()
         {
             lock (SyncRoot)
